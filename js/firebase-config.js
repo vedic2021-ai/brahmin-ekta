@@ -1,9 +1,9 @@
 /* ============================================================================
-   BRAHMIN EKTA — Public Firebase Spark Web Config (TEMPLATE — EMPTY)
-   - Fill ONLY with your OWN NEW independent Firebase Spark project config.
-   - These are PUBLIC client Web SDK fields (NOT service account secrets!).
-   - NEVER paste private keys, admin SDK JSON, or MJKYPPA keys here.
-   - Leave empty for safe Local Zero-Cost mode.
+   BRAHMIN EKTA v4.0.0 — Public Firebase Spark Web Config (TEMPLATE — EMPTY)
+   - Fill ONLY these 5 PUBLIC Web SDK fields from your OWN new Firebase Spark
+     project (Project Settings -> General -> Your apps -> Web app).
+   - NEVER add Service Account JSON, private keys, or MJKYPPA config here.
+   - Leave empty to run in honest Standalone Local Mode (no cross-device sync).
    ============================================================================ */
 
 export const FIREBASE_WEB_CONFIG = {

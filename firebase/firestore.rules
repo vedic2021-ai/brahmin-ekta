@@ -67,9 +67,13 @@ service cloud.firestore {
         || (
           isOwner(uid)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-            'role', 'adminRole', 'status', 'isMember', 'memberNo', 'memberStatus',
+            'role', 'adminRole', 'status', 'isMember', 'memberNo',
             'officerNo', 'lockedUntil', 'pinAttempts', 'mobileHash', 'pinHash'
           ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberStatus'])
+            || (resource.data.memberStatus == 'none' && request.resource.data.memberStatus == 'pending')
+          )
         )
       );
       allow delete: if isSuperAdmin();

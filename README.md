@@ -1,22 +1,34 @@
-# 🚩 BRAHMIN EKTA (ब्राह्मण एकता) — Live Web App & PWA
+# 🚩 BRAHMIN EKTA (ब्राह्मण एकता) — v4.0.0 Dual-Mode Platform
 
-**अखिल भारतीय ब्राह्मण समाज डिजिटल प्लेटफॉर्म**  
-- **Live Website (HTTPS, Zero-Cost):** https://vedic2021-ai.github.io/brahmin-ekta/
-- **Admin Console Login:** https://vedic2021-ai.github.io/brahmin-ekta/#admin
-- **Planned Custom Domain (pending approval):** `https://brahminekta.in`
+अखिल भारतीय ब्राह्मण समाज डिजिटल प्लेटफॉर्म — **Responsive Website + Installable PWA + Complete Admin Console (28 Modules) + Dual-Mode Firebase Spark Free Backend**।
 
-## मुख्य सुविधाएँ
-- **Glowing `INSTALL NOW` Button (Real PWA):** Android Chrome व Desktop Edge/Chrome पर 1-टैप ऐप इंस्टॉलेशन + iOS Safari निर्देश।
-- **30 User Screens:** Splash, Login, Register (All India 28 States + 8 UTs, 712 Districts + Cascade Reset), PIN Lockout, Forgot PIN, Home Carousel & Feed, Like/Comment/Reply, Digital QR ID Card (PNG/PDF), Officer ID Card, Official Appointment Letter (A4 PDF), Public QR Verify, Leader Directory & Application, Complaints/Reports, WhatsApp Support, Share Poster।
-- **28 Admin Console Modules:** Dashboard, Analytics, Users, Membership Approval, Directory, ID Cards, Leaders, Officers, Requests, Designations, Hierarchy, Banners, Listing, Posts, Content, Share Poster, Moderation, Comments, Broadcast, Complaints, Activity, Help, Roles RBAC, Sub-admins, PIN Security, Settings ON/OFF & Cloudinary Guard, Audit Log, Backup CSV/JSON।
-- **Zero Hardcoded Credentials:** कोई भी Demo Mobile/PIN या Service Account Secret इस रिपॉजिटरी में नहीं है।
+## 🔗 Live Links (Zero-Cost GitHub Pages HTTPS)
+- **Main Website:** https://vedic2021-ai.github.io/brahmin-ekta/
+- **Admin Console:** https://vedic2021-ai.github.io/brahmin-ekta/#admin
+- **Planned Custom Domain (Not Purchased Yet):** `https://brahminekta.in`
+- **Safe v3.0.0 Backup Tag:** `v3.0.0-backup`
 
-## प्रथम Super Admin कैसे सेटअप करें (पहली बार `/#admin` खोलने पर)
-1. खोलें: https://vedic2021-ai.github.io/brahmin-ekta/#admin
-2. चूँकि अभी कोई Super Admin खाता मौजूद नहीं है, आपको **"प्रथम Super Admin सेटअप"** फ़ॉर्म दिखेगा।
-3. अपना नाम, 10-अंकीय मोबाइल नंबर और मजबूत PIN डालकर खाता बनाएँ (PBKDF2-SHA256 100,000 iterations से सुरक्षित)।
-4. एक बार खाता बनने के बाद सेटअप फ़ॉर्म स्थायी रूप से बंद हो जाएगा और `/#admin` सामान्य Admin Login मोड में चला जाएगा।
+## 🆕 v4.0.0 Highlights
+- **Dual-Mode Backend (`js/services/firebase-adapter.js` + `js/services/store.js`):**
+  - `js/firebase-config.js` खाली रहने पर **Honest Standalone Local Mode** (कोई झूठा Cloud Sync दावा नहीं)।
+  - `js/firebase-config.js` में आपका अपना Firebase Spark Free Web Config भरते ही **Real Firebase Auth + Firestore `onSnapshot` Cross-Device Sync** (`asia-south1`, persistentLocalCache) स्वतः सक्रिय।
+- **Hard-Blocked Frontend Admin Elevation:** Cloud Mode में वेब फ़ॉर्म से `setupFirstSuperAdmin()` **HARD-BLOCKED** है; प्रथम Super Admin केवल Firebase Console से सेट किया जाता है।
+- **Subcollection Comments (`posts/{postId}/comments/{commentId}`):** `firebase/firestore.rules` के साथ 100% संरेखित — कोई नियम ढीला किए बिना सुरक्षित सदस्य टिप्पणियाँ।
+- **Complete Admin CRUD Upgrades:**
+  - `banners` और `designations` पर **Inline Edit / Save / Delete / ON-OFF**।
+  - `users` पर **State Filter + Search**, `posts` पर **Status/Kind Filter + Search**।
+  - `backup` मॉड्यूल में **JSON Restore / Import** (plain PIN/password block), **One-Click Local → Cloud Migration**, और **Live Spark Free Quota Meter (80% warning)**।
+- **Live Online / Offline Banner:** नेटवर्क बदलते ही वास्तविक स्थिति और सिंक चेतावनी।
 
-## Backend स्थिति (ईमानदार सूचना)
-- वर्तमान लाइव होस्टिंग **GitHub Pages (₹0, zero billing)** पर **Standalone Client-Side Mode (`localStorage`)** में चल रही है — अर्थात् प्रत्येक मोबाइल/ब्राउज़र अपना लोकल डेटा सहेजता है।
-- विभिन्न मोबाइल उपकरणों के बीच **रियल-टाइम क्रॉस-डिवाइस क्लाउड सिंक** के लिए अपना नया स्वतंत्र **Firebase Spark Free** प्रोजेक्ट बनाकर `js/firebase-config.js` भरें और `docs/PHASE3_MANUAL_FIREBASE_SETUP.md` का पालन करें।
+## 📂 Documentation
+- [`docs/PHASE3_MANUAL_FIREBASE_SETUP.md`](docs/PHASE3_MANUAL_FIREBASE_SETUP.md) — नया स्वतंत्र Firebase Spark Free प्रोजेक्ट सेटअप (कोई कार्ड/Blaze नहीं)
+- [`docs/MIGRATION_AND_RESTORE.md`](docs/MIGRATION_AND_RESTORE.md) — Backup Export, JSON Restore, Local→Cloud Migration, `v3.0.0-backup` Rollback & `brahminekta.in` DNS/HTTPS
+- [`docs/AUTH_ARCHITECTURE.md`](docs/AUTH_ARCHITECTURE.md) — Authentication & Security Architecture
+- [`docs/SECURITY_AND_PRODUCTION.md`](docs/SECURITY_AND_PRODUCTION.md) — Production Security & Zero-Cost Policy
+- [`docs/LOCATION_DATA_NOTES.md`](docs/LOCATION_DATA_NOTES.md) — All India 28 States + 8 UTs + 712 Districts
+- [`docs/ANDROID_APK_GUIDE.md`](docs/ANDROID_APK_GUIDE.md) — Android WebView APK Wrapper Guide
+
+## 🛡️ Strict Zero-Cost & Isolation Policy
+- Zero hardcoded demo or admin credentials in this repo or Master ZIP.
+- Zero reuse of MJKYPPA data, keys, Firebase project, or Cloudinary.
+- No Blaze upgrade, billing, credit card, Cloud Functions, Cloud Storage, or SMS OTP activated.

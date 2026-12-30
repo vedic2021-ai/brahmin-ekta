@@ -111,7 +111,7 @@ export function renderAppointment() {
 
 export function renderVerify(params = {}) {
   const code = params.code || "";
-  const result = code ? verifyByCode(code) : null;
+  const result = params.cloudResult !== undefined ? params.cloudResult : (code ? verifyByCode(code) : null);
   const u = currentUser();
   return `
     <div class="be-stack" data-screen="verify">

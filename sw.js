@@ -1,5 +1,5 @@
-/* BRAHMIN EKTA Service Worker — True PWA Offline Shell & Caching (Zero-Cost Static Assets) */
-const CACHE_NAME = "brahmin-ekta-v3.0.0-live";
+/* BRAHMIN EKTA v4.0.0 Service Worker — True PWA Offline Shell & Caching (Zero-Cost Static Assets) */
+const CACHE_NAME = "brahmin-ekta-v4.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",

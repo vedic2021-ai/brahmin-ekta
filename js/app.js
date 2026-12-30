@@ -53,6 +53,19 @@ import {
   resetDemoDatabase,
   exportFullBackupJson,
   exportUsersCsv,
+  setOnlineStatus,
+  isCloudMode,
+  verifyByCodeCloud,
+  subscribePostComments,
+  updateBanner,
+  updateDesignation,
+  updatePostFields,
+  updateCommentStatus,
+  syncCloudDoc,
+  deleteCloudDoc,
+  syncPublicSettings,
+  importBackupJson,
+  migrateLocalToCloud,
 } from "./services/store.js";
 
 import {
@@ -421,9 +434,11 @@ document.addEventListener("click", async (e) => {
         toggleLike(btn.dataset.id);
         break;
       case "open-post":
+        subscribePostComments(btn.dataset.id);
         navigate("post", { postId: btn.dataset.id });
         break;
       case "reply-comment":
+        subscribePostComments(btn.dataset.post);
         navigate("post", { postId: btn.dataset.post, replyTo: btn.dataset.cid });
         break;
       case "cancel-reply":
@@ -512,56 +527,62 @@ document.addEventListener("click", async (e) => {
         toast("पदाधिकारी आवेदन अपडेट हुआ।");
         break;
       }
-      case "adm-toggle-desig":
-        mutate((d) => {
-          const x = d.designations.find((z) => z.id === btn.dataset.id);
-          if (x) x.active = !x.active;
-        }, "पदनाम ON/OFF बदला", btn.dataset.id);
+      case "adm-edit-desig":
+        setAdminMod("designations", { editDesigId: btn.dataset.id });
         break;
+      case "adm-toggle-desig": {
+        const x = db.designations.find((z) => z.id === btn.dataset.id);
+        if (x) updateDesignation(x.id, { active: !x.active });
+        break;
+      }
       case "adm-del-desig":
         mutate((d) => { d.designations = d.designations.filter((z) => z.id !== btn.dataset.id); }, "पदनाम हटाया", btn.dataset.id);
+        deleteCloudDoc("designations", btn.dataset.id);
+        toast("पदनाम हटाया गया।");
         break;
-      case "adm-del-loc":
+      case "adm-del-loc": {
+        const removed = db.customLocations?.[Number(btn.dataset.idx)];
         mutate((d) => { d.customLocations.splice(Number(btn.dataset.idx), 1); }, "कस्टम क्षेत्र हटाया");
+        if (removed) {
+          const id = `${removed.state}_${removed.district}_${removed.block || "all"}`.replace(/\W+/g, "_").toLowerCase();
+          deleteCloudDoc("customLocations", id);
+        }
+        toast("कस्टम क्षेत्र हटाया गया।");
         break;
-      case "adm-toggle-banner":
-        mutate((d) => {
-          const b = d.banners.find((x) => x.id === btn.dataset.id);
-          if (b) b.active = !b.active;
-        }, "बैनर ON/OFF बदला", btn.dataset.id);
+      }
+      case "adm-edit-banner":
+        setAdminMod("banners", { editBannerId: btn.dataset.id });
         break;
+      case "adm-toggle-banner": {
+        const b = db.banners.find((x) => x.id === btn.dataset.id);
+        if (b) updateBanner(b.id, { active: !b.active });
+        break;
+      }
       case "adm-del-banner":
         mutate((d) => { d.banners = d.banners.filter((x) => x.id !== btn.dataset.id); }, "बैनर हटाया", btn.dataset.id);
+        deleteCloudDoc("banners", btn.dataset.id);
+        toast("बैनर हटाया गया।");
         break;
-      case "adm-pin-post":
-        mutate((d) => {
-          const p = d.posts.find((x) => x.id === btn.dataset.id);
-          if (p) p.pinned = !p.pinned;
-        }, "पोस्ट Pin/Unpin की", btn.dataset.id);
+      case "adm-pin-post": {
+        const p = db.posts.find((x) => x.id === btn.dataset.id);
+        if (p) updatePostFields(p.id, { pinned: !p.pinned });
         break;
-      case "adm-toggle-post":
-        mutate((d) => {
-          const p = d.posts.find((x) => x.id === btn.dataset.id);
-          if (p) p.status = p.status === "published" ? "hidden" : "published";
-        }, "पोस्ट स्थिति बदली", btn.dataset.id);
+      }
+      case "adm-toggle-post": {
+        const p = db.posts.find((x) => x.id === btn.dataset.id);
+        if (p) updatePostFields(p.id, { status: p.status === "published" ? "hidden" : "published" });
         break;
+      }
       case "adm-toggle-cmt":
-        mutate((d) => {
-          const p = d.posts.find((x) => x.id === btn.dataset.pid);
-          const c = p?.comments?.find((x) => x.id === btn.dataset.cid);
-          if (c) c.hidden = !c.hidden;
-        }, "कमेंट Hide/Unhide", btn.dataset.cid);
+        updateCommentStatus(btn.dataset.pid, btn.dataset.cid, "toggle");
         break;
       case "adm-rm-cmt":
-        mutate((d) => {
-          const p = d.posts.find((x) => x.id === btn.dataset.pid);
-          const c = p?.comments?.find((x) => x.id === btn.dataset.cid);
-          if (c) { c.removed = true; c.text = ""; }
-        }, "कमेंट हटाया", btn.dataset.cid);
+        updateCommentStatus(btn.dataset.pid, btn.dataset.cid, "remove");
         break;
       case "adm-toggle-setting": {
         const key = btn.dataset.key;
         mutate((d) => { d.settings[key] = !d.settings[key]; }, `सेटिंग ${key} बदली`);
+        syncPublicSettings();
         toast("सेटिंग अपडेट हुई।");
         break;
       }
@@ -574,6 +595,18 @@ document.addEventListener("click", async (e) => {
           if (idx >= 0) d.rolePerms[role].splice(idx, 1);
           else d.rolePerms[role].push(modid);
         }, `RBAC बदला: ${role} → ${modid}`);
+        syncCloudDoc("rolePerms", role, { mods: db.rolePerms[role] });
+        break;
+      }
+      case "adm-migrate-cloud": {
+        if (!confirm("क्या आप स्थानीय बैनर, पदनाम, पोस्ट, कमेंट्स व पब्लिक सेटिंग्स Firebase Spark Firestore में माइग्रेट करना चाहते हैं?")) break;
+        btn.disabled = true;
+        try {
+          const count = await migrateLocalToCloud();
+          toast(`✅ सफलतापूर्वक ${count} डॉक्यूमेंट्स Firestore में माइग्रेट हुए!`);
+        } finally {
+          btn.disabled = false;
+        }
         break;
       }
       case "export-json":
@@ -722,9 +755,12 @@ document.addEventListener("submit", async (e) => {
         navigate("profile");
         break;
       }
-      case "verify-code":
-        navigate("verify", { code: String(fd.get("code") || "").trim() });
+      case "verify-code": {
+        const code = String(fd.get("code") || "").trim();
+        const cloudResult = await verifyByCodeCloud(code);
+        navigate("verify", { code, cloudResult });
         break;
+      }
       case "filter-leaders":
         navigate("leaders", { q: fd.get("q"), state: fd.get("state"), level: fd.get("level") });
         break;
@@ -788,52 +824,86 @@ document.addEventListener("submit", async (e) => {
       }
       // ---- ADMIN FORMS ----
       case "adm-user-search":
-        setAdminMod("users", { q: fd.get("q") });
+        setAdminMod("users", { q: fd.get("q"), state: fd.get("state") || "" });
         break;
       case "adm-dir-filter":
         setAdminMod("directory", { state: fd.get("state") });
         break;
-      case "adm-add-desig":
-        mutate((d) => {
-          d.designations.push({ id: uid("des"), name: String(fd.get("name")).trim(), level: fd.get("level"), rank: d.designations.length + 1, active: true });
-        }, "नया पदनाम जोड़ा", fd.get("name"));
+      case "adm-posts-filter":
+        setAdminMod("posts", { q: fd.get("q"), status: fd.get("status") || "", kind: fd.get("kind") || "" });
+        break;
+      case "adm-add-desig": {
+        const desig = { id: uid("des"), name: String(fd.get("name")).trim(), level: fd.get("level"), rank: db.designations.length + 1, active: true };
+        mutate((d) => { d.designations.push(desig); }, "नया पदनाम जोड़ा", desig.name);
+        syncCloudDoc("designations", desig.id, desig);
         toast("पदनाम जोड़ा गया!");
         break;
-      case "adm-add-loc":
+      }
+      case "adm-save-desig": {
+        updateDesignation(String(fd.get("id")), { name: String(fd.get("name")).trim(), level: String(fd.get("level")) });
+        setAdminMod("designations");
+        toast("पदनाम अपडेट किया गया!");
+        break;
+      }
+      case "adm-add-loc": {
+        const cl = { state: fd.get("state"), district: String(fd.get("district")).trim(), block: String(fd.get("block") || "").trim() };
         mutate((d) => {
           d.customLocations = d.customLocations || [];
-          d.customLocations.push({ state: fd.get("state"), district: String(fd.get("district")).trim(), block: String(fd.get("block") || "").trim() });
-        }, "कस्टम लोकेशन जोड़ी", `${fd.get("state")} / ${fd.get("district")}`);
+          d.customLocations.push(cl);
+        }, "कस्टम लोकेशन जोड़ी", `${cl.state} / ${cl.district}`);
+        const id = `${cl.state}_${cl.district}_${cl.block || "all"}`.replace(/\W+/g, "_").toLowerCase();
+        syncCloudDoc("customLocations", id, cl);
         toast("नया क्षेत्र जोड़ा गया!");
         break;
-      case "adm-add-banner":
-        mutate((d) => {
-          d.banners.unshift({ id: uid("bn"), placement: fd.get("placement"), tag: fd.get("tag") || "सूचना", title: String(fd.get("title")).trim(), sub: String(fd.get("sub") || "").trim(), detail: String(fd.get("sub") || "").trim(), image: fd.get("image"), active: true, order: 0 });
-        }, "नया बैनर जोड़ा", fd.get("title"));
+      }
+      case "adm-add-banner": {
+        const bn = { id: uid("bn"), placement: fd.get("placement"), tag: fd.get("tag") || "सूचना", title: String(fd.get("title")).trim(), sub: String(fd.get("sub") || "").trim(), detail: String(fd.get("sub") || "").trim(), image: fd.get("image"), active: true, order: 0 };
+        mutate((d) => { d.banners.unshift(bn); }, "नया बैनर जोड़ा", bn.title);
+        syncCloudDoc("banners", bn.id, bn);
         toast("बैनर प्रकाशित हुआ!");
         break;
-      case "adm-send-notif":
-        mutate((d) => {
-          d.notifications.unshift({ id: uid("nt"), title: String(fd.get("title")).trim(), body: String(fd.get("body")).trim(), target: fd.get("target"), kind: "broadcast", createdAt: Date.now(), readBy: [] });
-        }, "ब्रॉडकास्ट सूचना भेजी", fd.get("title"));
+      }
+      case "adm-save-banner": {
+        updateBanner(String(fd.get("id")), {
+          placement: String(fd.get("placement")),
+          tag: String(fd.get("tag") || "सूचना").trim(),
+          title: String(fd.get("title")).trim(),
+          sub: String(fd.get("sub") || "").trim(),
+          detail: String(fd.get("sub") || "").trim(),
+          image: String(fd.get("image")),
+        });
+        setAdminMod("banners");
+        toast("बैनर अपडेट किया गया!");
+        break;
+      }
+      case "adm-send-notif": {
+        const n = { id: uid("nt"), title: String(fd.get("title")).trim(), body: String(fd.get("body")).trim(), target: fd.get("target"), kind: "broadcast", createdAt: Date.now(), readBy: [] };
+        mutate((d) => { d.notifications.unshift(n); }, "ब्रॉडकास्ट सूचना भेजी", n.title);
+        syncCloudDoc("notifications", n.id, n);
         toast("ब्रॉडकास्ट सूचना सभी लक्षित उपयोगकर्ताओं को भेज दी गई!");
         break;
+      }
       case "adm-rpt-update":
         adminUpdateReport(fd.get("id"), fd.get("status"), fd.get("adminNote"));
         toast("शिकायत स्थिति अपडेट हुई!");
         break;
-      case "adm-lreq-reply":
+      case "adm-lreq-reply": {
+        const rid = String(fd.get("id"));
+        const reply = String(fd.get("reply")).trim();
         mutate((d) => {
-          const r = d.leaderRequests.find((x) => x.id === fd.get("id"));
-          if (r) { r.status = "resolved"; r.reply = String(fd.get("reply")).trim(); }
-        }, "पदाधिकारी अनुरोध हल किया", fd.get("id"));
+          const r = d.leaderRequests.find((x) => x.id === rid);
+          if (r) { r.status = "resolved"; r.reply = reply; }
+        }, "पदाधिकारी अनुरोध हल किया", rid);
+        syncCloudDoc("leaderRequests", rid, { status: "resolved", reply });
         toast("अनुरोध हल चिह्नित किया गया!");
         break;
+      }
       case "adm-poster-cfg":
         mutate((d) => {
           d.settings.shareMessage = String(fd.get("shareMessage")).trim();
           d.settings.appDownloadUrl = String(fd.get("appDownloadUrl") || "").trim();
         }, "शेयर पोस्टर सेटिंग अपडेट");
+        syncPublicSettings();
         toast("शेयर पोस्टर सेटिंग सेव हुई!");
         break;
       case "adm-help-cfg":
@@ -841,19 +911,33 @@ document.addEventListener("submit", async (e) => {
           d.settings.supportWhatsApp = cleanMobile(fd.get("supportWhatsApp")) ? `91${cleanMobile(fd.get("supportWhatsApp"))}` : String(fd.get("supportWhatsApp")).replace(/\D/g, "");
           d.settings.supportEmail = String(fd.get("supportEmail") || "").trim();
         }, "सपोर्ट नंबर अपडेट");
+        syncPublicSettings();
         toast("सहायता सेटिंग सेव हुई!");
         break;
-      case "adm-assign-role":
+      case "adm-assign-role": {
+        const targetId = String(fd.get("userId"));
+        const newRole = String(fd.get("adminRole") || "");
         mutate((d) => {
-          const target = d.users.find((u) => u.id === fd.get("userId"));
-          if (target && target.adminRole !== "super") target.adminRole = String(fd.get("adminRole") || "");
-        }, "एडमिन रोल अपडेट", fd.get("userId"));
+          const target = d.users.find((u) => u.id === targetId);
+          if (target && target.adminRole !== "super") target.adminRole = newRole;
+        }, "एडमिन रोल अपडेट", targetId);
+        const tgt = db.users.find((u) => u.id === targetId);
+        if (tgt && tgt.adminRole !== "super") syncCloudDoc("users", targetId, { adminRole: newRole });
         toast("प्रशासक रोल अपडेट हुआ!");
         break;
+      }
       case "adm-reset-pin":
         await adminResetUserPin(fd.get("userId"), fd.get("tempPin"), fd.get("reqId"));
         toast("✅ अस्थायी PIN सेट किया गया और Audit Log में दर्ज हुआ।");
         break;
+      case "adm-restore-json": {
+        const file = form.querySelector('[name="backupFile"]')?.files?.[0];
+        if (!file) throw new Error("कृपया JSON बैकअप फ़ाइल चुनें।");
+        const txt = await file.text();
+        const res = importBackupJson(txt);
+        toast(`✅ बैकअप Restore हुआ (${res.banners} बैनर, ${res.designations} पदनाम, ${res.posts} पोस्ट — ${res.mode})`);
+        break;
+      }
       case "adm-cloudinary-cfg":
         mutate((d) => {
           d.settings.uploadCfg.cloudName = String(fd.get("cloudName") || "").trim();
@@ -877,11 +961,25 @@ async function boot() {
   await initStore();
   subscribe(renderApp);
 
+  window.addEventListener("online", () => {
+    setOnlineStatus(true);
+    toast(isCloudMode() ? "🟢 ऑनलाइन — Firebase Cloud सिंक सक्रिय।" : "🟢 इंटरनेट वापस आया।");
+  });
+  window.addEventListener("offline", () => {
+    setOnlineStatus(false);
+    toast("📴 आप ऑफ़लाइन हैं — कैश्ड डेटा उपलब्ध है।");
+  });
+
   function handleHashRoute() {
     const h = window.location.hash || "";
     if (h.startsWith("#verify")) {
       const qs = new URLSearchParams(h.split("?")[1] || "");
-      navigate("verify", { code: qs.get("code") || "" });
+      const code = qs.get("code") || "";
+      if (code && isCloudMode()) {
+        verifyByCodeCloud(code).then((cloudResult) => navigate("verify", { code, cloudResult }));
+      } else {
+        navigate("verify", { code });
+      }
     } else if (h === "#admin" || h.startsWith("#admin/")) {
       const u = currentUser();
       if (canAccessAdmin(u)) setAdminMod("dashboard");

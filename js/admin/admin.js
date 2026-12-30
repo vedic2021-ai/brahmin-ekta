@@ -14,7 +14,11 @@ import {
   currentUser,
   hasAdminMod,
   estimateStorageUsage,
+  getCloudStatus,
+  isCloudMode,
+  SPARK_QUOTA_LIMITS,
 } from "../services/store.js";
+import { APP_CONFIG } from "../config.js";
 
 function modCount(id) {
   const db = getDb();
@@ -98,11 +102,11 @@ function renderAdminModule(mod, params) {
     case "leaders": return modLeaders(db, params);
     case "officers": return modOfficers(db);
     case "leaderreq": return modLeaderRequests(db);
-    case "designations": return modDesignations(db);
+    case "designations": return modDesignations(db, params);
     case "hierarchy": return modHierarchy(db);
-    case "banners": return modBanners(db);
+    case "banners": return modBanners(db, params);
     case "listing": return modListing(db);
-    case "posts": return modPosts(db);
+    case "posts": return modPosts(db, params);
     case "content": return modContent(db);
     case "sposter": return modSharePoster(db);
     case "moderation": return modModeration(db);
@@ -141,11 +145,21 @@ function modDashboard(db) {
   }
   const chartItems = Object.entries(byState).map(([label, value]) => ({ label, value }));
 
+  const cs = getCloudStatus();
+  const reads = cs.metrics?.reads || 0;
+  const writes = cs.metrics?.writes || 0;
+  const rPct = Math.min(100, Math.round((reads / SPARK_QUOTA_LIMITS.firestoreReadsPerDay) * 100));
+  const wPct = Math.min(100, Math.round((writes / SPARK_QUOTA_LIMITS.firestoreWritesPerDay) * 100));
+  const rWarn = reads >= APP_CONFIG.SPARK_FREE_DAILY_READ_WARN;
+  const wWarn = writes >= APP_CONFIG.SPARK_FREE_DAILY_WRITE_WARN;
+
   return `
     <div class="be-stack">
       <div class="be-row-between">
         <h2>डैशबोर्ड अवलोकन</h2>
-        <span class="be-chip be-chip--green">Local Zero-Cost · ${usage.kb} KB / 5 MB</span>
+        <span class="be-chip ${cs.mode === "cloud" ? "be-chip--green" : "be-chip--saffron"}">
+          ${cs.mode === "cloud" ? "☁️ Firebase Spark LIVE" : "💾 Local Standalone Mode"} · ${cs.online ? "Online" : "Offline"}
+        </span>
       </div>
       <div class="be-dgrid">
         ${cards
@@ -165,13 +179,20 @@ function modDashboard(db) {
           ${barChartSvg(chartItems, { title: "State distribution" })}
         </div>
         <div class="be-card">
-          <h3 class="be-card__title">Zero-Cost कोटा मॉनिटर (Spark Ready)</h3>
+          <h3 class="be-card__title">Zero-Cost Spark Quota मॉनिटर (v${APP_CONFIG.VERSION})</h3>
           <div class="be-stack-sm" style="font-size:13px">
-            <div class="be-row-between"><span>लोकल स्टोरेज उपयोग</span><b>${usage.kb} KB (${usage.pctLocal}%)</b></div>
-            <div class="be-row-between"><span>अनुमानित डॉक्यूमेंट्स</span><b>${usage.docsApprox}</b></div>
-            <div class="be-row-between"><span>Firestore Spark सीमा</span><span class="be-chip be-chip--green">50K Reads · 20K Writes/दिन</span></div>
+            <div class="be-row-between"><span>बैकएंड मोड</span><b>${cs.mode === "cloud" ? "Cloud Firestore (asia-south1)" : "LocalStorage Only"}</b></div>
+            <div>
+              <div class="be-row-between"><span>आज की Reads (अनुमानित)</span><b>${reads} / ${SPARK_QUOTA_LIMITS.firestoreReadsPerDay} (${rPct}%)</b></div>
+              <div class="be-quota-bar ${rWarn ? "is-warn" : ""}"><i style="width:${rPct}%"></i></div>
+            </div>
+            <div>
+              <div class="be-row-between"><span>आज की Writes (अनुमानित)</span><b>${writes} / ${SPARK_QUOTA_LIMITS.firestoreWritesPerDay} (${wPct}%)</b></div>
+              <div class="be-quota-bar ${wWarn ? "is-warn" : ""}"><i style="width:${wPct}%"></i></div>
+            </div>
+            <div class="be-row-between"><span>लोकल कैश उपयोग</span><b>${usage.kb} KB / 5 MB (${usage.pctLocal}%)</b></div>
             <div class="be-row-between"><span>Cloudinary उपयोग (इस माह)</span><b>${(db.settings.uploadCfg?.usedMbThisMonth || 0).toFixed(2)} / ${db.settings.uploadCfg?.maxMonthlyUploadMb || 500} MB</b></div>
-            <div class="be-row-between"><span>SMS OTP / Blaze Storage</span><span class="be-chip be-chip--saffron">OFF (Zero-Cost Safe)</span></div>
+            <div class="be-row-between"><span>SMS OTP / Blaze Storage</span><span class="be-chip be-chip--saffron">PAID REQUIRED — OFF</span></div>
           </div>
         </div>
       </div>
@@ -206,13 +227,21 @@ function modAnalytics(db) {
 
 function modUsers(db, params) {
   const q = String(params.q || "").toLowerCase();
-  const list = db.users.filter((u) => !q || `${u.name} ${u.mobile} ${u.memberNo} ${u.location?.state} ${u.location?.district}`.toLowerCase().includes(q));
+  const fState = String(params.state || "");
+  const list = db.users.filter((u) =>
+    (!fState || u.location?.state === fState) &&
+    (!q || `${u.name} ${u.mobile} ${u.memberNo} ${u.location?.state} ${u.location?.district}`.toLowerCase().includes(q))
+  );
   return `
     <div class="be-stack">
       <h2>सभी उपयोगकर्ता (${list.length})</h2>
-      <form class="be-row" data-form="adm-user-search">
-        <input name="q" value="${esc(params.q || "")}" placeholder="नाम, मोबाइल, राज्य या जिला खोजें..." style="flex:1;min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
-        <button type="submit" class="be-btn be-btn--primary be-btn--sm">खोजें</button>
+      <form class="be-row" data-form="adm-user-search" style="flex-wrap:wrap">
+        <input name="q" value="${esc(params.q || "")}" placeholder="नाम, मोबाइल, सदस्य सं. या जिला खोजें..." style="flex:1;min-width:180px;min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
+        <select name="state" style="min-height:40px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:10px">
+          <option value="">सभी राज्य / UT</option>
+          ${INDIA_STATES.map((s) => `<option value="${esc(s.name)}" ${fState === s.name ? "selected" : ""}>${esc(s.hi)}</option>`).join("")}
+        </select>
+        <button type="submit" class="be-btn be-btn--primary be-btn--sm">खोजें / फ़िल्टर</button>
       </form>
       <div class="be-table-wrap">
         <table class="be-table">
@@ -394,12 +423,13 @@ function modLeaderRequests(db) {
   `;
 }
 
-function modDesignations(db) {
+function modDesignations(db, params = {}) {
+  const editId = params.editDesigId || "";
   return `
     <div class="be-stack">
       <h2>पदनाम (Designations) प्रबंधन</h2>
-      <form class="be-card be-row" data-form="adm-add-desig">
-        <input name="name" placeholder="नया पदनाम लिखें (उदा. युवा प्रकोष्ठ अध्यक्ष)" required style="flex:1;min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
+      <form class="be-card be-row" data-form="adm-add-desig" style="flex-wrap:wrap">
+        <input name="name" placeholder="नया पदनाम लिखें (उदा. युवा प्रकोष्ठ अध्यक्ष)" required style="flex:1;min-width:180px;min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
         <select name="level" style="min-height:40px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:10px">
           ${ORG_LEVELS.map((l) => `<option value="${l.id}">${esc(l.id)}</option>`).join("")}
         </select>
@@ -407,13 +437,26 @@ function modDesignations(db) {
       </form>
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>पदनाम</th><th>स्तर</th><th>स्थिति</th><th>नियंत्रण</th></tr></thead><tbody>
         ${db.designations
-          .map(
-            (d) => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.level)}</td>
-            <td><span class="be-chip ${d.active ? "be-chip--green" : "be-chip--red"}">${d.active ? "ON" : "OFF"}</span></td>
-            <td class="be-row">
-              <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-desig" data-id="${d.id}">${d.active ? "बंद करें" : "चालू करें"}</button>
-              <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-desig" data-id="${d.id}">हटाएँ</button>
-            </td></tr>`
+          .map((d) =>
+            editId === d.id
+              ? `<tr><td colspan="4">
+                  <form class="be-row" data-form="adm-save-desig" style="flex-wrap:wrap">
+                    <input type="hidden" name="id" value="${esc(d.id)}" />
+                    <input name="name" value="${esc(d.name)}" required style="flex:1;min-width:160px;min-height:36px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
+                    <select name="level" style="min-height:36px;padding:0 8px;border:1px solid var(--be-border-strong);border-radius:8px">
+                      ${ORG_LEVELS.map((l) => `<option value="${l.id}" ${d.level === l.id ? "selected" : ""}>${esc(l.id)}</option>`).join("")}
+                    </select>
+                    <button type="submit" class="be-btn be-btn--green be-btn--sm">सेव करें</button>
+                    <button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="designations">रद्द करें</button>
+                  </form>
+                </td></tr>`
+              : `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.level)}</td>
+                <td><span class="be-chip ${d.active ? "be-chip--green" : "be-chip--red"}">${d.active ? "ON" : "OFF"}</span></td>
+                <td class="be-row">
+                  <button type="button" class="be-btn be-btn--sm" data-act="adm-edit-desig" data-id="${d.id}">Edit</button>
+                  <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-desig" data-id="${d.id}">${d.active ? "बंद करें" : "चालू करें"}</button>
+                  <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-desig" data-id="${d.id}">हटाएँ</button>
+                </td></tr>`
           )
           .join("")}
       </tbody></table></div>
@@ -439,7 +482,8 @@ function modHierarchy(db) {
   `;
 }
 
-function modBanners(db) {
+function modBanners(db, params = {}) {
+  const editId = params.editBannerId || "";
   return `
     <div class="be-stack">
       <h2>बैनर स्लाइडर एवं हेडर टिकर प्रबंधन</h2>
@@ -455,14 +499,35 @@ function modBanners(db) {
         <button type="submit" class="be-btn be-btn--primary be-btn--sm" style="justify-self:start">+ बैनर प्रकाशित करें</button>
       </form>
       ${db.banners
-        .map(
-          (b) => `<div class="be-card be-row-between">
-          <div><span class="be-chip be-chip--gold">${esc(b.placement)}</span> <b>${esc(b.title)}</b><br/><small class="be-hint">${esc(b.sub || "")}</small></div>
-          <div class="be-row">
-            <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-banner" data-id="${b.id}">${b.active ? "ON → OFF" : "OFF → ON"}</button>
-            <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-banner" data-id="${b.id}">हटाएँ</button>
-          </div>
-        </div>`
+        .map((b) =>
+          editId === b.id
+            ? `<form class="be-card be-stack-sm" data-form="adm-save-banner" style="border:2px solid var(--be-gold)">
+                <h3 class="be-card__title">✏️ बैनर संपादित करें</h3>
+                <input type="hidden" name="id" value="${esc(b.id)}" />
+                <div class="be-grid-2">
+                  <div class="be-field"><label>स्थान</label><select name="placement"><option value="carousel" ${b.placement === "carousel" ? "selected" : ""}>होम स्लाइडर</option><option value="header" ${b.placement === "header" ? "selected" : ""}>हेडर टिकर</option></select></div>
+                  <div class="be-field"><label>टैग</label><input name="tag" value="${esc(b.tag || "")}" /></div>
+                </div>
+                <div class="be-field"><label>शीर्षक *</label><input name="title" value="${esc(b.title)}" required /></div>
+                <div class="be-field"><label>उप-शीर्षक / विवरण</label><input name="sub" value="${esc(b.sub || "")}" /></div>
+                <div class="be-field"><label>बैकग्राउंड इमेज</label><select name="image">
+                  <option value="./assets/banner-hero.jpg" ${b.image === "./assets/banner-hero.jpg" ? "selected" : ""}>भगवा-मैरून कमल बैनर</option>
+                  <option value="./assets/banner-education.jpg" ${b.image === "./assets/banner-education.jpg" ? "selected" : ""}>शिक्षा व पुस्तक बैनर</option>
+                  <option value="./assets/banner-unity.jpg" ${b.image === "./assets/banner-unity.jpg" ? "selected" : ""}>दीपक व एकता बैनर</option>
+                </select></div>
+                <div class="be-row">
+                  <button type="submit" class="be-btn be-btn--green be-btn--sm">सेव करें</button>
+                  <button type="button" class="be-btn be-btn--sm" data-act="admin-mod" data-mod="banners">रद्द करें</button>
+                </div>
+              </form>`
+            : `<div class="be-card be-row-between">
+                <div><span class="be-chip be-chip--gold">${esc(b.placement)}</span> <b>${esc(b.title)}</b><br/><small class="be-hint">${esc(b.sub || "")}</small></div>
+                <div class="be-row">
+                  <button type="button" class="be-btn be-btn--sm" data-act="adm-edit-banner" data-id="${b.id}">Edit</button>
+                  <button type="button" class="be-btn be-btn--sm" data-act="adm-toggle-banner" data-id="${b.id}">${b.active ? "ON → OFF" : "OFF → ON"}</button>
+                  <button type="button" class="be-btn be-btn--danger be-btn--sm" data-act="adm-del-banner" data-id="${b.id}">हटाएँ</button>
+                </div>
+              </div>`
         )
         .join("")}
     </div>
@@ -487,12 +552,36 @@ function modListing(db) {
   `;
 }
 
-function modPosts(db) {
+function modPosts(db, params = {}) {
+  const q = String(params.q || "").toLowerCase();
+  const status = String(params.status || "");
+  const kind = String(params.kind || "");
+  const list = db.posts.filter((p) =>
+    (!status || p.status === status) &&
+    (!kind || p.kind === kind) &&
+    (!q || `${p.title} ${p.authorName} ${p.body}`.toLowerCase().includes(q))
+  );
   return `
     <div class="be-stack">
-      <h2>सभी पोस्ट्स एवं वीडियो (${db.posts.length})</h2>
+      <h2>सभी पोस्ट्स एवं वीडियो (${list.length} / ${db.posts.length})</h2>
+      <form class="be-row" data-form="adm-posts-filter" style="flex-wrap:wrap">
+        <input name="q" value="${esc(params.q || "")}" placeholder="शीर्षक या लेखक खोजें..." style="flex:1;min-width:160px;min-height:40px;padding:0 12px;border:1px solid var(--be-border-strong);border-radius:10px" />
+        <select name="status" style="min-height:40px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:10px">
+          <option value="">सभी स्थिति</option>
+          <option value="published" ${status === "published" ? "selected" : ""}>published</option>
+          <option value="pending" ${status === "pending" ? "selected" : ""}>pending</option>
+          <option value="hidden" ${status === "hidden" ? "selected" : ""}>hidden</option>
+        </select>
+        <select name="kind" style="min-height:40px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:10px">
+          <option value="">सभी प्रकार</option>
+          <option value="announcement" ${kind === "announcement" ? "selected" : ""}>घोषणा</option>
+          <option value="post" ${kind === "post" ? "selected" : ""}>पोस्ट</option>
+          <option value="video" ${kind === "video" ? "selected" : ""}>वीडियो</option>
+        </select>
+        <button type="submit" class="be-btn be-btn--primary be-btn--sm">फ़िल्टर</button>
+      </form>
       <div class="be-table-wrap"><table class="be-table"><thead><tr><th>शीर्षक</th><th>लेखक</th><th>स्थिति</th><th>नियंत्रण</th></tr></thead><tbody>
-        ${db.posts
+        ${list
           .map(
             (p) => `<tr><td><b>${esc(p.title)}</b><br/><small class="be-muted">${esc(p.kind)} ${p.videoUrl ? "· Video Embed" : ""}</small></td>
             <td>${esc(p.authorName)}</td>
@@ -715,12 +804,13 @@ function modSubAdmins(db) {
 }
 
 function modSecurity(db) {
+  const cloud = isCloudMode();
   return `
     <div class="be-stack">
       <h2>लॉगिन सुरक्षा एवं PIN रीसेट क्यू</h2>
       <div class="be-alert be-alert--info">
         <b>सुरक्षा नियम सक्रिय:</b>
-        <span>• किसी भी Admin को User Account में प्रवेश (impersonation) करने की अनुमति नहीं है।<br/>• Admin द्वारा किया गया प्रत्येक PIN रीसेट <b>Audit Log</b> में दर्ज होता है (Plain PIN लॉग में नहीं लिखा जाता)।</span>
+        <span>• किसी भी Admin को User Account में प्रवेश (impersonation) करने की अनुमति नहीं है।<br/>• Admin द्वारा किया गया प्रत्येक PIN रीसेट <b>Audit Log</b> में दर्ज होता है (Plain PIN लॉग में नहीं लिखा जाता)।${cloud ? "<br/>• <b>Cloud Spark Note:</b> Firebase Auth में Admin दूसरे उपयोगकर्ता का पासवर्ड यहाँ से नहीं बदल सकता (Blaze Cloud Functions = <b>PAID SERVICE REQUIRED – NOT ACTIVATED</b>); कृपया Firebase Console → Authentication इस्तेमाल करें।" : ""}</span>
       </div>
       <div class="be-card">
         <h3 class="be-card__title">लंबित PIN रीसेट अनुरोध (${db.pinRequests.filter((r) => r.status === "pending").length})</h3>
@@ -729,15 +819,17 @@ function modSecurity(db) {
             ? db.pinRequests
                 .map(
                   (r) => `<div class="be-row-between" style="padding:10px 0;border-bottom:1px solid var(--be-border)">
-                  <div><b>${esc(r.userName)}</b> (+91 ${esc(r.mobile)})<br/><small class="be-hint">${esc(r.reason)} · स्थिति: ${esc(r.status)}</small></div>
+                  <div><b>${esc(r.userName || "User")}</b> (+91 ${esc(r.mobile)})<br/><small class="be-hint">${esc(r.reason)} · स्थिति: ${esc(r.status)}</small></div>
                   ${
                     r.status === "pending"
-                      ? `<form class="be-row" data-form="adm-reset-pin">
-                          <input type="hidden" name="userId" value="${esc(r.userId)}" />
-                          <input type="hidden" name="reqId" value="${esc(r.id)}" />
-                          <input name="tempPin" type="text" maxlength="6" minlength="4" placeholder="नया अस्थायी PIN" required style="width:130px;min-height:36px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
-                          <button type="submit" class="be-btn be-btn--maroon be-btn--sm">रीसेट करें</button>
-                        </form>`
+                      ? cloud
+                        ? `<span class="be-chip be-chip--saffron">Firebase Console में प्रबंधित करें</span>`
+                        : `<form class="be-row" data-form="adm-reset-pin">
+                            <input type="hidden" name="userId" value="${esc(r.userId)}" />
+                            <input type="hidden" name="reqId" value="${esc(r.id)}" />
+                            <input name="tempPin" type="text" maxlength="6" minlength="4" placeholder="नया अस्थायी PIN" required style="width:130px;min-height:36px;padding:0 10px;border:1px solid var(--be-border-strong);border-radius:8px" />
+                            <button type="submit" class="be-btn be-btn--maroon be-btn--sm">रीसेट करें</button>
+                          </form>`
                       : `<span class="be-chip be-chip--green">Resolved</span>`
                   }
                 </div>`
@@ -804,15 +896,60 @@ function modAudit(db) {
 }
 
 function modBackup(db) {
+  const u = currentUser();
+  const isSuper = u?.adminRole === "super";
+  const cs = getCloudStatus();
+  const reads = cs.metrics?.reads || 0;
+  const writes = cs.metrics?.writes || 0;
+  const usage = estimateStorageUsage();
+  const rPct = Math.min(100, Math.round((reads / SPARK_QUOTA_LIMITS.firestoreReadsPerDay) * 100));
+  const wPct = Math.min(100, Math.round((writes / SPARK_QUOTA_LIMITS.firestoreWritesPerDay) * 100));
+
   return `
     <div class="be-stack">
-      <h2>बैकअप एवं डेटा एक्सपोर्ट</h2>
+      <h2>बैकअप, Restore एवं Local → Cloud माइग्रेशन (v${APP_CONFIG.VERSION})</h2>
+
       <div class="be-card be-card--warm">
+        <h3 class="be-card__title">1. डेटा बैकअप डाउनलोड (Export)</h3>
         <p class="be-hint" style="margin-bottom:12px">सभी PIN केवल <b>PBKDF2-SHA256 Hash</b> के रूप में एक्सपोर्ट होते हैं। कोई Plain-Text Password एक्सपोर्ट नहीं होता।</p>
         <div class="be-row">
           <button type="button" class="be-btn be-btn--primary" data-act="export-json">${icon("download", 18)} पूर्ण JSON बैकअप डाउनलोड</button>
           <button type="button" class="be-btn be-btn--green" data-act="export-csv">${icon("file", 18)} सदस्य सूची CSV डाउनलोड</button>
         </div>
+      </div>
+
+      <form class="be-card be-stack-sm" data-form="adm-restore-json">
+        <h3 class="be-card__title">2. JSON बैकअप Restore / Import (केवल Super Admin)</h3>
+        <p class="be-hint">बैकअप फ़ाइल से plain PIN / password पाए जाने पर सुरक्षा ब्लॉक स्वतः रोक देगा। ${cs.mode === "cloud" ? "Cloud Mode में केवल public content (banners/designations/posts/settings) restore होता है; Auth व Super Admin सुरक्षित रहते हैं।" : "Local Mode में पूर्ण डेटाबेस restore होगा।"}</p>
+        <div class="be-row" style="flex-wrap:wrap">
+          <input type="file" name="backupFile" accept=".json,application/json" required ${!isSuper ? "disabled" : ""} />
+          <button type="submit" class="be-btn be-btn--maroon be-btn--sm" ${!isSuper ? "disabled" : ""}>Restore करें</button>
+        </div>
+      </form>
+
+      <div class="be-card be-stack-sm">
+        <h3 class="be-card__title">3. Local → Firebase Spark Cloud माइग्रेशन</h3>
+        <p class="be-hint">${
+          cs.mode === "cloud"
+            ? "Firebase Spark कॉन्फ़िग सक्रिय है! नीचे क्लिक करके स्थानीय बैनर, पदनाम, पोस्ट, कमेंट्स, लोकेशन व पब्लिक सेटिंग्स Firestore में सुरक्षित रूप से माइग्रेट करें (PIN hashes स्किप होते हैं)।"
+            : "अभी <code>js/firebase-config.js</code> खाली है, इसलिए साइट honest <b>Standalone Local Mode</b> में है। अपना स्वतंत्र Firebase Spark प्रोजेक्ट जोड़ते ही यह बटन सक्रिय हो जाएगा।"
+        }</p>
+        <div>
+          <button type="button" class="be-btn be-btn--gold be-btn--sm" data-act="adm-migrate-cloud" ${!(isSuper && cs.mode === "cloud") ? "disabled" : ""}>
+            ☁️ Local → Firestore Cloud माइग्रेट करें
+          </button>
+        </div>
+      </div>
+
+      <div class="be-card be-stack-sm">
+        <h3 class="be-card__title">4. Cloud Status एवं Spark Free Quota मीटर</h3>
+        <div class="be-row-between"><span>वर्तमान मोड</span><span class="be-chip ${cs.mode === "cloud" ? "be-chip--green" : "be-chip--saffron"}">${cs.mode === "cloud" ? "Cloud Firestore Spark" : "LocalStorage Only"} · ${cs.online ? "Online" : "Offline"}</span></div>
+        <div class="be-row-between"><span>आज की अनुमानित Reads</span><b>${reads} / ${SPARK_QUOTA_LIMITS.firestoreReadsPerDay} (${rPct}%)</b></div>
+        <div class="be-quota-bar ${reads >= APP_CONFIG.SPARK_FREE_DAILY_READ_WARN ? "is-warn" : ""}"><i style="width:${rPct}%"></i></div>
+        <div class="be-row-between"><span>आज की अनुमानित Writes</span><b>${writes} / ${SPARK_QUOTA_LIMITS.firestoreWritesPerDay} (${wPct}%)</b></div>
+        <div class="be-quota-bar ${writes >= APP_CONFIG.SPARK_FREE_DAILY_WRITE_WARN ? "is-warn" : ""}"><i style="width:${wPct}%"></i></div>
+        <div class="be-row-between"><span>लोकल कैश आकार</span><b>${usage.kb} KB / 5 MB (${usage.docsApprox} docs)</b></div>
+        <div class="be-row-between"><span>लक्ष्य क्षेत्र (Firestore Region)</span><b>${APP_CONFIG.FIRESTORE_REGION_TARGET} (Mumbai)</b></div>
       </div>
     </div>
   `;

@@ -118,6 +118,32 @@ ul, ol { margin: 0; padding-left: 20px; }
   background: #38D39F;
   box-shadow: 0 0 8px #38D39F;
 }
+.be-offline-banner {
+  background: #7F1D1D;
+  color: #FEE2E2;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+}
+.be-quota-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #F3EAE0;
+  overflow: hidden;
+  border: 1px solid rgba(107, 20, 30, 0.12);
+}
+.be-quota-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #147A46, #22A863);
+  border-radius: 999px;
+}
+.be-quota-bar.is-warn > i {
+  background: linear-gradient(90deg, #D97706, #DC2626);
+}
 .be-mode-strip__actions { display: flex; align-items: center; gap: 8px; }
 .be-mini-btn {
   background: rgba(255, 255, 255, 0.12);

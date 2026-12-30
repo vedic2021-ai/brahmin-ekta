@@ -132,6 +132,15 @@ try {
   await runCase("DENY signed-in user editing post title", () =>
     assertFails(updateDoc(doc(pubUser, "posts/p1"), { title: "Hacked" }))
   );
+  // 7. v4.0.0 Subcollection comments & owner memberStatus none->pending only
+  await runCase("ALLOW owner requesting membership status none -> pending", () =>
+    assertSucceeds(updateDoc(doc(pubUser, "users/u_public"), { memberStatus: "pending" }))
+  );
+  await runCase("ALLOW signed-in user creating valid comment in subcollection", () =>
+    assertSucceeds(setDoc(doc(pubUser, "posts/p1/comments/c1"), {
+      userId: "u_public", name: "Normal User", text: "Jay Parashuram", parentId: "", hidden: false, removed: false, createdAt: Date.now(),
+    }))
+  );
 
   const failed = results.filter((r) => r.status === "FAIL").length;
   console.log(`\nTOTAL: ${results.length} | PASS: ${results.length - failed} | FAIL: ${failed}`);

@@ -15,7 +15,9 @@ import {
   canCreatePost,
   canAccessAdmin,
   unreadNotifCount,
+  getCloudStatus,
 } from "../services/store.js";
+import { APP_CONFIG } from "../config.js";
 
 export function avatarHtml(user, lg = false) {
   const cls = lg ? "be-avatar be-avatar--lg" : "be-avatar";
@@ -62,11 +64,25 @@ export function installButtonHtml(isInstalled) {
 export function modeStripHtml(view) {
   const u = currentUser();
   const isAdm = canAccessAdmin(u);
+  const cs = getCloudStatus();
+  const reads = cs.metrics?.reads || 0;
+  const writes = cs.metrics?.writes || 0;
+  const nearQuota = cs.mode === "cloud" && (reads >= APP_CONFIG.SPARK_FREE_DAILY_READ_WARN || writes >= APP_CONFIG.SPARK_FREE_DAILY_WRITE_WARN);
+  const dotColor = !cs.online ? "#EF4444" : cs.mode === "cloud" ? (cs.state === "error" ? "#F59E0B" : "#38D39F") : "#F59E0B";
+  const label = !cs.online
+    ? "ऑफ़लाइन मोड — इंटरनेट उपलब्ध होते ही सिंक होगा"
+    : cs.mode === "cloud"
+    ? cs.state === "error"
+      ? `Cloud Sync त्रुटि · ${cs.error.slice(0, 48)}`
+      : `v${APP_CONFIG.VERSION} · Firebase Spark Cloud LIVE (${APP_CONFIG.FIRESTORE_REGION_TARGET})`
+    : `v${APP_CONFIG.VERSION} · Standalone Local Mode (Cross-Device Sync हेतु Firebase Spark कॉन्फ़िग जोड़ें)`;
+
   return `
-    <div class="be-mode-strip">
+    <div class="be-mode-strip" data-cloud-mode="${cs.mode}" data-online="${cs.online}">
       <span class="be-mode-strip__tag">
-        <span class="be-mode-strip__dot"></span>
-        <span>ZERO-COST LIVE · सुरक्षित लोकल स्टोरेज (Firebase Spark Ready)</span>
+        <span class="be-mode-strip__dot" style="background:${dotColor};box-shadow:0 0 8px ${dotColor}"></span>
+        <span>${esc(label)}</span>
+        ${nearQuota ? `<span class="be-chip be-chip--red" style="font-size:10px;padding:1px 6px">⚠️ Spark 80%+ Quota</span>` : ""}
       </span>
       <div class="be-mode-strip__actions">
         ${
@@ -79,6 +95,11 @@ export function modeStripHtml(view) {
         }
       </div>
     </div>
+    ${
+      !cs.online
+        ? `<div class="be-offline-banner" role="status">📴 आप अभी ऑफ़लाइन हैं — कैश्ड स्क्रीन उपलब्ध हैं। नया डेटा ऑनलाइन होने पर सेव/सिंक करें।</div>`
+        : ""
+    }
   `;
 }
 

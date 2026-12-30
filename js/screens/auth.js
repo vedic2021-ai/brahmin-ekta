@@ -7,7 +7,7 @@
 import { esc, formatLockRemaining } from "../utils/crypto.js";
 import { icon } from "../components/icons.js";
 import { locationPickerHtml, backBar } from "../components/ui.js";
-import { getDb, currentUser, hasSuperAdmin } from "../services/store.js";
+import { getDb, currentUser, hasSuperAdmin, isCloudMode } from "../services/store.js";
 
 export function renderSplash() {
   const s = getDb().settings;
@@ -55,10 +55,11 @@ export function renderLogin() {
 
         <div class="be-alert be-alert--info">
           <b>🔒 सुरक्षित Zero-Cost Login</b>
-          <span>पंजीकृत नंबर पर <b>PBKDF2-SHA256 Hashed PIN</b> सत्यापन होता है। नए नंबर सीधे निःशुल्क पंजीकरण पर जाते हैं। SMS OTP शुल्क से बचने हेतु बंद है।</span>
+          <span>${isCloudMode() ? "Firebase Auth (Spark Free) सक्रिय है। SMS OTP शुल्क से बचने हेतु बंद है।" : "पंजीकृत नंबर पर <b>PBKDF2-SHA256 Hashed PIN</b> सत्यापन होता है। नए नंबर सीधे निःशुल्क पंजीकरण पर जाते हैं। SMS OTP शुल्क से बचने हेतु बंद है।"}</span>
         </div>
 
         <div class="be-row-between">
+          <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="register">${icon("plus", 14)} नया पंजीकरण</button>
           <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="verify">${icon("qr", 14)} QR सत्यापन</button>
           <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="adminlogin">${icon("shield", 14)} Admin Login</button>
         </div>
@@ -95,6 +96,7 @@ export function renderPin(params = {}) {
 
         <div class="be-row-between">
           <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="login">${icon("back", 14)} नंबर बदलें</button>
+          ${isCloudMode() ? `<button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="register" data-mobile="${esc(mobile)}">नया खाता?</button>` : ""}
           <button type="button" class="be-btn be-btn--sm" data-act="nav" data-screen="newpin" data-mobile="${esc(mobile)}">PIN भूल गए?</button>
         </div>
       </div>
@@ -112,9 +114,13 @@ export function renderNewPin(params = {}) {
         <p>शून्य शुल्क · सुरक्षित सत्यापन आधारित रीसेट</p>
       </div>
       <div class="be-auth-body">
-        <div class="be-alert">
-          <b>कैसे काम करता है?</b>
-          <span>SMS OTP पर शुल्क लगता है। आपका रीसेट अनुरोध सुरक्षित रूप से <b>Admin Security Queue</b> में जाएगा। सत्यापन के बाद प्रशासक अस्थायी PIN सेट करेगा (हर रीसेट Audit Log में दर्ज होता है)।</span>
+        <div class="be-alert ${isCloudMode() ? "be-alert--info" : ""}">
+          <b>${isCloudMode() ? "ℹ️ Spark Free Cloud नोट:" : "कैसे काम करता है?"}</b>
+          <span>${
+            isCloudMode()
+              ? "आपका रीसेट अनुरोध सुरक्षित रूप से <b>Admin Security Queue</b> (<code>pinRequests</code>) में भेजा जाएगा। Spark Free पर बिना Blaze/Cloud Functions के स्वचालित SMS या Admin पासवर्ड रीसेट उपलब्ध नहीं है (<b>PAID SERVICE REQUIRED – NOT ACTIVATED</b>); Admin पहचान सत्यापन के बाद Firebase Console से सहायता कर सकते हैं।"
+              : "SMS OTP पर शुल्क लगता है। आपका रीसेट अनुरोध सुरक्षित रूप से <b>Admin Security Queue</b> में जाएगा। सत्यापन के बाद प्रशासक अस्थायी PIN सेट करेगा (हर रीसेट Audit Log में दर्ज होता है)।"
+          }</span>
         </div>
         <form class="be-stack-sm" data-form="pin-reset-req">
           <div class="be-field">
@@ -123,7 +129,7 @@ export function renderNewPin(params = {}) {
           </div>
           <div class="be-field">
             <label for="rp-reason">कारण / पहचान विवरण *</label>
-            <textarea id="rp-reason" name="reason" placeholder="उदा. मैं अपना PIN भूल गया हूँ, कृपया सत्यापन उपरांत रीसेट करें।" required></textarea>
+            <textarea id="rp-reason" name="reason" minlength="5" placeholder="उदा. मैं अपना PIN भूल गया हूँ, कृपया सत्यापन उपरांत रीसेट करें।" required></textarea>
           </div>
           <button type="submit" class="be-btn be-btn--primary be-btn--full">अनुरोध भेजें</button>
           <button type="button" class="be-btn be-btn--full" data-act="nav" data-screen="login">लॉगिन पर वापस जाएँ</button>
@@ -234,7 +240,8 @@ export function renderUpdatePin() {
 
 export function renderAdminLogin() {
   const s = getDb().settings;
-  const needsFirstSetup = !hasSuperAdmin();
+  const cloud = isCloudMode();
+  const needsFirstSetup = !cloud && !hasSuperAdmin();
 
   if (needsFirstSetup) {
     return `
@@ -247,8 +254,8 @@ export function renderAdminLogin() {
         </div>
         <div class="be-auth-body">
           <div class="be-alert be-alert--info">
-            <b>एक बार का सुरक्षित सेटअप:</b>
-            <span>यह फ़ॉर्म केवल तब तक दिखता है जब तक कोई Super Admin खाता नहीं बना है। खाता बनते ही यह स्थायी रूप से बंद हो जाएगा।</span>
+            <b>एक बार का सुरक्षित सेटअप (केवल Local Mode):</b>
+            <span>यह फ़ॉर्म केवल तब तक दिखता है जब तक कोई Super Admin खाता नहीं बना है। खाता बनते ही यह स्थायी रूप से बंद हो जाएगा। (Cloud Mode में यह स्वतः HARD-BLOCK रहता है।)</span>
           </div>
           <form class="be-stack-sm" data-form="admin-first-setup">
             <div class="be-grid-2">
@@ -281,7 +288,7 @@ export function renderAdminLogin() {
   }
 
   return `
-    <section class="be-auth-card" data-screen="adminlogin" style="max-width:460px;margin:20px auto;border:2px solid var(--be-gold)">
+    <section class="be-auth-card" data-screen="adminlogin" style="max-width:480px;margin:20px auto;border:2px solid var(--be-gold)">
       <div class="be-auth-hero" style="background:linear-gradient(145deg,#2E060B 0%,#4A0B13 60%,#6B141E 100%)">
         <img src="./assets/emblem-round.png" alt="${esc(s.appName)} Admin" />
         <span class="be-chip be-chip--gold" style="margin-top:4px">🛡️ RESTRICTED ADMIN CONSOLE</span>
@@ -289,6 +296,14 @@ export function renderAdminLogin() {
         <p>केवल अधिकृत प्रशासकों (Super / Sub / Content / Moderation / Approval) हेतु</p>
       </div>
       <div class="be-auth-body">
+        ${
+          cloud
+            ? `<div class="be-alert be-alert--info">
+                <b>🔒 Cloud Security Active (Zero Frontend Elevation):</b>
+                <span>प्रथम Super Admin को वेब फ़ॉर्म से नहीं बनाया जा सकता। पहले सामान्य रूप से Register करें, फिर <b>Firebase Console → Firestore → users/{uid}</b> में <code>adminRole: "super"</code> और <code>role: "admin"</code> सेट करें।</span>
+              </div>`
+            : ""
+        }
         <form class="be-stack-sm" data-form="admin-login">
           <div class="be-field">
             <label for="adm-mobile">Admin मोबाइल नंबर (Login ID) *</label>
