@@ -21,18 +21,18 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Setup Java 21 (required by Firestore Emulator)
-        uses: actions/setup-java@v5
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install firebase-tools and rules-unit-testing (no-save)
+      - name: Install firebase-tools and rules-unit-testing
         run: |
           npm install --no-save @firebase/rules-unit-testing firebase
           npm install -g firebase-tools
 
-      - name: Run ALL 23 real Firestore Emulator Security Rules tests
+      - name: Run ALL 23 real Firestore Emulator tests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -42,24 +42,5 @@ jobs:
           firebase emulators:exec --only firestore --project brahmin-ekta-rules-test "node tests/firestore-rules.test.mjs" > emulator_out.txt 2>&1
           CODE=$?
           cat emulator_out.txt
-          python3 - "$CODE" <<'PYEOF'
-          import json, os, re, sys, urllib.request
-          code = sys.argv[1]
-          raw = open("emulator_out.txt", "r", encoding="utf-8", errors="replace").read()
-          clean = re.sub(r"\[[0-9;]*m", "", raw)
-          body = f"### Real Firestore Emulator Output (exit {code}, {len(clean)} chars)\n\n```text\n{clean[-14000:]}\n```"
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/{os.environ['GH_REPO']}/commits/{os.environ['GH_SHA']}/comments",
-              data=json.dumps({"body": body}).encode("utf-8"),
-              headers={
-                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                  "Accept": "application/vnd.github+json",
-                  "Content-Type": "application/json",
-                  "User-Agent": "gh-actions-rules-ci",
-              },
-              method="POST",
-          )
-          with urllib.request.urlopen(req, timeout=20) as resp:
-              print("COMMENT_POSTED:", resp.status)
-          PYEOF
+          python3 scripts/post_emulator_log.py "$CODE" || true
           exit $CODE
