@@ -2,13 +2,11 @@ name: Firestore Rules Emulator Tests (23 Cases)
 
 on:
   push:
-    branches: [main, ci/firestore-emulator]
-    paths:
-      - 'firebase/firestore.rules'
-      - 'tests/firestore-rules.test.mjs'
-      - 'firebase.json'
-      - '.github/workflows/firestore-rules-emulator.yml'
+    branches: [ci/firestore-emulator]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   emulator-tests:
@@ -24,7 +22,7 @@ jobs:
           node-version: '22'
 
       - name: Setup Java 21 (required by Firestore Emulator)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -35,5 +33,13 @@ jobs:
           npm install -g firebase-tools
 
       - name: Run ALL 23 real Firestore Emulator Security Rules tests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          firebase emulators:exec --only firestore --project brahmin-ekta-rules-test "node tests/firestore-rules.test.mjs"
+          set +e
+          firebase emulators:exec --only firestore --project brahmin-ekta-rules-test "node tests/firestore-rules.test.mjs" > emulator_out.txt 2>&1
+          CODE=$?
+          cat emulator_out.txt
+          TAIL=$(tail -c 12000 emulator_out.txt | python3 -c "import json,sys; print(json.dumps({'body': '### Real Firestore Emulator Output (exit ' + sys.argv[1] + ')\n```\n' + sys.stdin.read() + '\n```'}))" "$CODE")
+          curl -sS -X POST             -H "Authorization: Bearer $GH_TOKEN"             -H "Accept: application/vnd.github+json"             "https://api.github.com/repos/${{ github.repository }}/commits/${{ github.sha }}/comments"             -d "$TAIL" > /dev/null
+          exit $CODE
